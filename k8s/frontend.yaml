@@ -1,0 +1,55 @@
+# Une seule réplique : l'état d'une session Streamlit vit dans le pod (WebSocket), sans affinité de session.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: frontend
+          image: ${IMAGE_PREFIX}/urban-mobility-frontend:${IMAGE_TAG}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8501
+              name: http
+          env:
+            - name: API_URL
+              valueFrom: {configMapKeyRef: {name: app-config, key: API_URL}}
+          securityContext:
+            allowPrivilegeEscalation: false
+          livenessProbe:
+            httpGet: {path: /_stcore/health, port: http}
+            initialDelaySeconds: 15
+            periodSeconds: 15
+          readinessProbe:
+            httpGet: {path: /_stcore/health, port: http}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 100m, memory: 192Mi}
+            limits: {memory: 512Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+spec:
+  type: NodePort   # accessible depuis l'hôte : minikube service frontend -n urban-mobility
+  selector:
+    app: frontend
+  ports:
+    - name: http
+      port: 8501
+      targetPort: http
+      nodePort: 30501

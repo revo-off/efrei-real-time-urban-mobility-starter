@@ -1,0 +1,10 @@
+# Assemblage des manifests. Ne pas appliquer directement : les images contiennent des variables
+# (${IMAGE_PREFIX}, ${IMAGE_TAG}) substituées par ci/deploy.sh, qui crée aussi le Secret et le ConfigMap d'init SQL.
+namespace: urban-mobility
+resources:
+  - config.yaml
+  - postgres.yaml
+  - cassandra.yaml
+  - pipeline.yaml
+  - backend.yaml
+  - frontend.yaml

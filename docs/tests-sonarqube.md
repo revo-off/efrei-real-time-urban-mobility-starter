@@ -17,12 +17,12 @@ Jenkinsfile ──> ci/run-tests.sh ──> pytest + couverture (conteneur pytho
 | `tests/` | 175 tests (voir §2) |
 | `.coveragerc` | périmètre de la couverture et seuil de 80 % |
 | `ci/test.sh` | tests + rapports, dans un environnement Python 3.11 |
-| `ci/run-tests.sh` | lance `ci/test.sh` dans un conteneur Docker (local et Jenkins) |
+| `ci/run-tests.sh` | lance `ci/test.sh` dans un conteneur Docker (local) ou directement (Jenkins) |
 | `ci/run-sonar.sh` | vérifie le commit, lance l'analyse et attend le Quality Gate |
 | `docker-compose.sonar.yml` | SonarQube Community + sa base PostgreSQL dédiée |
 | `sonar-project.properties` | périmètre de l'analyse Sonar |
 | `sonar/setup.py` | crée le projet, le Quality Gate et le jeton (reproductible) |
-| `Jenkinsfile` | pipeline : tests, analyse, Quality Gate |
+| `Jenkinsfile` | pipeline Jenkins complet (voir `jenkins-cicd.md`) |
 | `.github/workflows/ci.yml` | tests avec seuil de couverture sur GitHub Actions |
 
 ## 2. Tests
@@ -137,17 +137,7 @@ Vérifié : `HEAD` = `reports/commit.txt` = version de l'analyse dans SonarQube 
 
 ## 7. Pipeline Jenkins
 
-`Jenkinsfile` à la racine, trois étapes :
-
-| Étape | Action | Échec si |
-|---|---|---|
-| Checkout | `checkout scm` | |
-| Tests et couverture | `ci/run-tests.sh`, puis publication de `junit.xml` (onglet Tests de Jenkins) et archivage de `reports/` (rapport HTML de couverture : `reports/htmlcov/index.html`) | un test échoue, ou couverture < 80 % |
-| SonarQube et Quality Gate | `ci/run-sonar.sh` | un test/rapport ne correspond pas au commit, ou **Quality Gate rouge** |
-
-**Prérequis** : l'agent Jenkins dispose de `docker` et `git` ; un credential « Secret text » nommé `sonar-token` contient le jeton (la valeur de `SONAR_TOKEN` dans `.env`). Si Jenkins tourne lui-même dans Docker, il doit rejoindre le réseau `urban-mobility-sonar` (ou définir `SONAR_NETWORK` et `SONAR_SCAN_URL`).
-
-**Choix : scripts shell plutôt que plugins.** Le `Jenkinsfile` appelle les mêmes scripts que ceux lancés en local, donc ce qui est testé à la main est ce que Jenkins exécute. Cela évite de dépendre du plugin « SonarQube Scanner » et de `waitForQualityGate` (qui exige un webhook SonarQube vers Jenkins) : l'attente du verdict est faite par le scanner lui-même.
+Les étapes « Tests » et « Analyse qualité » font partie du pipeline Jenkins complet (checkout, préparation, tests, analyse, build, publication, déploiement, vérification), décrit dans [jenkins-cicd.md](jenkins-cicd.md). Un Quality Gate rouge ou une couverture sous 80 % fait échouer l'étape et empêche toutes les suivantes. Jenkins tourne dans Docker avec le scanner et Python 3.11 embarqués ; il appelle les mêmes scripts `ci/*.sh` que ceux de ce document.
 
 ## 8. Lancer l'ensemble en local
 
@@ -163,11 +153,11 @@ Rapport de couverture lisible : ouvrir `reports/htmlcov/index.html`.
 - Les 175 tests passent, couverture 97,1 %.
 - SonarQube (Docker) : analyse réussie, couverture 97,1 % **identique** au rapport local, 0 bug, 0 vulnérabilité, 0 code smell, 0,0 % de duplication, Quality Gate « Passed ».
 - Un premier passage a échoué sur un vrai bug, avec arrêt du build (§5).
-- Les scripts `ci/*.sh` ont été exécutés de bout en bout sur la machine de développement.
+- Les scripts `ci/*.sh` ont été exécutés de bout en bout sur la machine de développement, puis par Jenkins.
 
 ## 10. Limites
 
-- **Le `Jenkinsfile` n'a pas été exécuté dans un vrai Jenkins** (aucune instance Jenkins n'est fournie dans ce dépôt). Les scripts qu'il appelle ont été exécutés ; ce qui reste à valider est l'enchaînement côté Jenkins : le credential `sonar-token` et l'accès de l'agent à Docker et au réseau de SonarQube.
+- **Jenkins** : le pipeline a été exécuté dans un vrai Jenkins (voir `jenkins-cicd.md`) ; seul le cas « Quality Gate passé » y a été joué, le cas « gate rouge » l'a été avec les scripts en local.
 - La couverture mesurée est la couverture de **lignes** : elle ne détecte pas une branche `if`/`else` dont un seul côté est testé. Une mesure de branches est activable (`branch = True` dans `.coveragerc`) au prix d'un taux plus bas.
 - La couverture est mesurée sur des tests avec bases **simulées**. Le SQL réel n'est pas exécuté dans cette suite : il a été vérifié manuellement contre la pile Docker (voir les documents du backend et du pipeline). Un test d'intégration avec de vraies bases dans la CI serait la suite logique.
 - L'édition Community de SonarQube n'analyse pas les branches ni les pull requests : seule la branche principale est suivie.

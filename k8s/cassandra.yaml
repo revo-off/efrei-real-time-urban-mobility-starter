@@ -1,0 +1,88 @@
+# Cluster Cassandra de 3 nœuds (RF = 3, voir database/cassandra/schema.cql).
+# StatefulSet : les pods démarrent un par un (OrderedReady), chacun attendant que le
+# précédent soit "UN" (Up/Normal) : Cassandra interdit deux nœuds rejoignant l'anneau en même temps.
+apiVersion: v1
+kind: Service
+metadata:
+  name: cassandra
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true   # les nœuds doivent se découvrir avant d'être prêts
+  selector:
+    app: cassandra
+  ports:
+    - name: intra
+      port: 7000
+    - name: cql
+      port: 9042
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: cassandra
+spec:
+  serviceName: cassandra
+  replicas: 3
+  podManagementPolicy: OrderedReady
+  selector:
+    matchLabels:
+      app: cassandra
+  template:
+    metadata:
+      labels:
+        app: cassandra
+    spec:
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: cassandra
+          image: cassandra:4.1
+          ports:
+            - containerPort: 7000
+              name: intra
+            - containerPort: 9042
+              name: cql
+          env:
+            - name: CASSANDRA_CLUSTER_NAME
+              value: mobility-cluster
+            - name: CASSANDRA_SEEDS
+              value: cassandra-0.cassandra
+            - name: MAX_HEAP_SIZE
+              value: 384M
+            - name: HEAP_NEWSIZE
+              value: 96M
+            - name: POD_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "nodetool drain"]   # arrêt propre : vidange des écritures en mémoire
+          startupProbe:
+            exec:
+              command: ["sh", "-c", "nodetool status | grep -E \"^UN\\s+${POD_IP}\\s\""]
+            periodSeconds: 10
+            failureThreshold: 60        # jusqu'à 10 min pour rejoindre l'anneau
+            timeoutSeconds: 15
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "nodetool status | grep -E \"^UN\\s+${POD_IP}\\s\""]
+            periodSeconds: 15
+            timeoutSeconds: 15
+          livenessProbe:
+            tcpSocket:
+              port: 9042
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            requests: {cpu: 200m, memory: 768Mi}
+            limits: {memory: 1Gi}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/cassandra
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 2Gi

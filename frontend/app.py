@@ -5,7 +5,7 @@ Lancement : streamlit run frontend/app.py  (variable API_URL pour pointer vers l
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any, Callable
 
 import pandas as pd

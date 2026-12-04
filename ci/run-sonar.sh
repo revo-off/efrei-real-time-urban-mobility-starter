@@ -26,6 +26,10 @@ if ! git diff --quiet HEAD; then
 fi
 
 echo ">> Analyse SonarQube du commit $COMMIT (attente du Quality Gate)"
+if [ "${CI_NATIVE:-0}" = "1" ]; then
+  # Scanner installé dans l'image Jenkins (voir jenkins/Dockerfile).
+  SONAR_HOST_URL="${SONAR_SCAN_URL:-http://sonarqube:9000}" exec sonar-scanner     -Dsonar.projectVersion="$COMMIT" -Dsonar.scm.revision="$FULL_SHA"     -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=300
+fi
 docker run --rm \
   --network "${SONAR_NETWORK:-urban-mobility-sonar}" \
   -e SONAR_HOST_URL="${SONAR_SCAN_URL:-http://sonarqube:9000}" \

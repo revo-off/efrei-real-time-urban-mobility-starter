@@ -1,0 +1,60 @@
+# Configuration de Jenkins "as code" : tout est reproductible, rien n'est à saisir dans l'interface.
+# Les secrets viennent des variables d'environnement du conteneur (fichier .env), jamais de ce fichier.
+jenkins:
+  systemMessage: "Urban Mobility : intégration et déploiement continus"
+  numExecutors: 2
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          password: ${JENKINS_ADMIN_PASSWORD}
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          # Docker Hub : nom d'utilisateur + jeton d'accès (Account settings > Security > Access tokens).
+          - usernamePassword:
+              scope: GLOBAL
+              id: dockerhub
+              description: Docker Hub (publication des images)
+              username: ${DOCKERHUB_USERNAME:-local}
+              password: ${DOCKERHUB_TOKEN:-}
+          - string:
+              scope: GLOBAL
+              id: sonar-token
+              description: Jeton d'analyse SonarQube
+              secret: ${SONAR_TOKEN:-}
+          - string:
+              scope: GLOBAL
+              id: k8s-postgres-password
+              description: Mot de passe PostgreSQL injecté dans le Secret Kubernetes
+              secret: ${K8S_POSTGRES_PASSWORD:-}
+          # kubeconfig du cluster distant (voir ci/minikube-kubeconfig.sh), encodé en base64.
+          - file:
+              scope: GLOBAL
+              id: kubeconfig
+              fileName: kubeconfig
+              secretBytes: ${KUBECONFIG_B64:-}
+
+jobs:
+  - script: >
+      pipelineJob('urban-mobility') {
+        description('CI/CD Urban Mobility : checkout, préparation, tests, SonarQube, build, publication, déploiement, vérification')
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url(System.getenv('JENKINS_REPO_URL')) }
+                branch(System.getenv('JENKINS_BRANCH') ?: '*/dev')
+              }
+            }
+            scriptPath('Jenkinsfile')
+          }
+        }
+        triggers { scm('H/5 * * * *') }
+      }

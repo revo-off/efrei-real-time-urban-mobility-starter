@@ -1,0 +1,20 @@
+# Configuration non sensible, partagée par le pipeline et le backend.
+# Le mot de passe PostgreSQL n'est PAS ici : il vit dans le Secret "app-secrets",
+# créé au déploiement par ci/deploy.sh à partir d'un credential Jenkins (jamais versionné).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+data:
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: mobility
+  POSTGRES_USER: mobility
+  CASSANDRA_HOSTS: cassandra-0.cassandra,cassandra-1.cassandra,cassandra-2.cassandra
+  CASSANDRA_KEYSPACE: mobility
+  COLLECT_INTERVAL_SECONDS: "300"
+  CRITICAL_BATTERY_PCT: "20"
+  LOG_LEVEL: INFO
+  CORS_ORIGINS: "http://localhost:8501"
+  DATA_STALE_AFTER_SECONDS: "900"
+  API_URL: http://backend:8000/api

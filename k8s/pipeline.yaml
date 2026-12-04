@@ -1,0 +1,37 @@
+# Collecte périodique (boucle interne, toutes les COLLECT_INTERVAL_SECONDS).
+# Une seule réplique et stratégie Recreate : deux collecteurs simultanés dupliqueraient les snapshots.
+# L'image est substituée au déploiement (ci/deploy.sh : IMAGE_PREFIX et IMAGE_TAG).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pipeline
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: pipeline
+  template:
+    metadata:
+      labels:
+        app: pipeline
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: pipeline
+          image: ${IMAGE_PREFIX}/urban-mobility-pipeline:${IMAGE_TAG}
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: app-config
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: app-secrets, key: POSTGRES_PASSWORD}}
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            requests: {cpu: 100m, memory: 192Mi}
+            limits: {memory: 512Mi}

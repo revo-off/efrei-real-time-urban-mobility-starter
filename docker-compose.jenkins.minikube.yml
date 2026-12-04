@@ -1,0 +1,13 @@
+# Surcharge optionnelle : connecte Jenkins au réseau Docker de Minikube (créé par `minikube start --driver=docker`).
+# Nécessaire pour que le déploiement atteigne l'API Kubernetes (voir ci/minikube-kubeconfig.sh).
+services:
+  jenkins:
+    networks:
+      - default
+      - sonar
+      - minikube
+
+networks:
+  minikube:
+    external: true
+    name: minikube
