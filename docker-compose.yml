@@ -18,21 +18,45 @@ services:
       timeout: 5s
       retries: 10
 
-  cassandra:
+  # Cluster Cassandra de 3 nœuds (un seul datacenter). Les nœuds doivent rejoindre l'anneau
+  # un par un : chacun attend que le précédent soit healthy.
+  cassandra1:
     image: cassandra:4.1
-    environment:
+    environment: &cassandra-env
+      CASSANDRA_CLUSTER_NAME: mobility-cluster
+      CASSANDRA_SEEDS: cassandra1
       MAX_HEAP_SIZE: 512M
       HEAP_NEWSIZE: 128M
     volumes:
-      - cassandra_data:/var/lib/cassandra
+      - cassandra1_data:/var/lib/cassandra
     ports:
       - "9042:9042"
-    healthcheck:
+    healthcheck: &cassandra-healthcheck
       test: ["CMD-SHELL", "cqlsh -e 'describe keyspaces' >/dev/null 2>&1"]
       interval: 15s
       timeout: 10s
-      retries: 20
+      retries: 30
       start_period: 60s
+
+  cassandra2:
+    image: cassandra:4.1
+    environment: *cassandra-env
+    volumes:
+      - cassandra2_data:/var/lib/cassandra
+    depends_on:
+      cassandra1:
+        condition: service_healthy
+    healthcheck: *cassandra-healthcheck
+
+  cassandra3:
+    image: cassandra:4.1
+    environment: *cassandra-env
+    volumes:
+      - cassandra3_data:/var/lib/cassandra
+    depends_on:
+      cassandra2:
+        condition: service_healthy
+    healthcheck: *cassandra-healthcheck
 
   pipeline:
     build:
@@ -42,14 +66,14 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      cassandra:
+      cassandra3:
         condition: service_healthy
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_DB: ${POSTGRES_DB:-mobility}
       POSTGRES_USER: ${POSTGRES_USER:-mobility}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      CASSANDRA_HOSTS: cassandra
+      CASSANDRA_HOSTS: cassandra1,cassandra2,cassandra3
       CASSANDRA_KEYSPACE: ${CASSANDRA_KEYSPACE:-mobility}
       COLLECT_INTERVAL_SECONDS: ${COLLECT_INTERVAL_SECONDS:-300}
       MAX_RETRIES: ${MAX_RETRIES:-3}
@@ -58,6 +82,28 @@ services:
       WEATHER_LONGITUDE: ${WEATHER_LONGITUDE:-2.3522}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
 
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-mobility}
+      POSTGRES_USER: ${POSTGRES_USER:-mobility}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      CASSANDRA_HOSTS: cassandra1,cassandra2,cassandra3
+      CASSANDRA_KEYSPACE: ${CASSANDRA_KEYSPACE:-mobility}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8501,http://localhost:3000}
+      DATA_STALE_AFTER_SECONDS: ${DATA_STALE_AFTER_SECONDS:-900}
+    ports:
+      - "8000:8000"
+
 volumes:
   postgres_data:
-  cassandra_data:
+  cassandra1_data:
+  cassandra2_data:
+  cassandra3_data:

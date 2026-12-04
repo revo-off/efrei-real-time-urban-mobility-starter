@@ -1,9 +1,10 @@
 -- Schéma Cassandra : historisation des snapshots (modélisé par requête).
 -- Appliqué de façon idempotente par le pipeline au démarrage.
--- SimpleStrategy / RF=1 : adapté au cluster mono-nœud de développement ;
--- en production : NetworkTopologyStrategy et RF >= 3.
+-- Cluster de 3 nœuds, un datacenter ("datacenter1", nom par défaut de l'image) :
+-- NetworkTopologyStrategy avec RF = 3 -> chaque donnée est copiée sur les 3 nœuds.
+-- Avec LOCAL_QUORUM (2 réplicas sur 3), le service survit à la perte d'un nœud.
 CREATE KEYSPACE IF NOT EXISTS {keyspace}
-  WITH replication = {'class': 'SimpleStrategy', 'replication_factor': 1};
+  WITH replication = {'class': 'NetworkTopologyStrategy', 'datacenter1': 3};
 
 -- Q1 : "tous les véhicules d'un snapshot / d'une plage de temps".
 -- Partition = heure (borne la taille : ~N véhicules x 12 snapshots/h).

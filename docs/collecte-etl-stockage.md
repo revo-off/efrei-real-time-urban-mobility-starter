@@ -22,7 +22,7 @@ Open-Meteo (current)  ────────┘   (retries)  (pandas)  └─>
 | Conteneurs | `data_pipeline/Dockerfile`, `docker-compose.yml`, `.env.example` |
 | Tests | `tests/test_transform.py` |
 
-**Démarrage :** `cp .env.example .env` (changer `POSTGRES_PASSWORD`), puis `docker compose up --build`. Le service `pipeline` attend que PostgreSQL et Cassandra soient *healthy* avant de démarrer. Cassandra met environ une minute à être prêt.
+**Démarrage :** `cp .env.example .env` (changer `POSTGRES_PASSWORD`), puis `docker compose up --build`. Le service `pipeline` attend que PostgreSQL et les trois nœuds Cassandra soient *healthy* avant de démarrer. Le cluster met **3 à 4 minutes** à être complet, car les nœuds rejoignent l'anneau un par un (voir §7). Il faut compter environ 2 Go de RAM pour Cassandra.
 
 ## 2. Collecte et fraîcheur
 
@@ -98,7 +98,7 @@ Pourquoi PostgreSQL : l'API et la carte ont besoin de « l'état maintenant », 
 
 ### Cassandra : historique des snapshots
 
-Le modèle est conçu **par requête**, en insertion seule (jamais de mise à jour des anciennes lignes). Keyspace `mobility`, `SimpleStrategy` avec RF = 1 (mono-nœud de développement ; en production : `NetworkTopologyStrategy` et RF ≥ 3).
+Le modèle est conçu **par requête**, en insertion seule (jamais de mise à jour des anciennes lignes). Keyspace `mobility` répliqué avec `NetworkTopologyStrategy` (datacenter `datacenter1`, **RF = 3**) : voir « Cluster Cassandra » ci-dessous.
 
 | Table | Requête servie | Clé de partition | Clustering | Justification |
 |---|---|---|---|---|
@@ -108,6 +108,29 @@ Le modèle est conçu **par requête**, en insertion seule (jamais de mise à jo
 | `weather_by_day` | météo dans le temps | `snapshot_date` | `snapshot_ts DESC` | idem |
 
 Les tables sont **dénormalisées** (une écriture par table, pas de jointure) : c'est la règle de modélisation Cassandra. L'ordre `DESC` rend « les N derniers » peu coûteux.
+
+### Cluster Cassandra : 3 nœuds, RF = 3
+
+`docker-compose.yml` déclare trois services, `cassandra1` (nœud d'amorçage, seul port 9042 publié), `cassandra2` et `cassandra3`, avec chacun son volume. Ils forment un seul cluster (`mobility-cluster`) dans un seul datacenter.
+
+- **Démarrage séquentiel** : `cassandra2` attend que `cassandra1` soit *healthy*, et `cassandra3` attend `cassandra2`. Cassandra n'autorise pas deux nœuds à rejoindre l'anneau simultanément, d'où cet enchaînement et la durée de démarrage.
+- **Réplication** : RF = 3, donc **chaque ligne est copiée sur les trois nœuds**. Avec RF égal au nombre de nœuds, chacun possède 100 % des données (`nodetool status mobility` l'affiche).
+- **Niveau de cohérence** : le pipeline (écritures) et l'API (lectures) utilisent `LOCAL_QUORUM`, soit 2 réplicas sur 3. Une lecture suit donc toujours la dernière écriture (R + W > RF), et **le cluster supporte la perte d'un nœud** sans perte de service ni de données. Avec deux nœuds perdus, les écritures et lectures échouent (le pipeline retombe alors dans le comportement décrit au §6).
+- **Contact points** : le pipeline et l'API reçoivent les trois hôtes, donc ils se connectent même si `cassandra1` est tombé ; le pilote découvre ensuite le reste de l'anneau.
+- Un cluster à trois nœuds n'apporte pas de capacité supplémentaire ici (RF = 3 stocke tout trois fois), mais de la disponibilité et de la tolérance aux pannes.
+
+**Test réalisé** : `docker compose stop cassandra2` pendant l'exécution. `nodetool status` affiche le nœud `DN`, mais l'API répond toujours en 200 sur les séries historiques, `/api/health` reste `ok`, et les collectes suivantes continuent d'être écrites dans Cassandra (`cassandra_loaded = true`). Le nœud rejoint ensuite l'anneau au redémarrage.
+
+Commandes utiles :
+
+```bash
+docker compose exec cassandra1 nodetool status            # état des 3 nœuds (UN = up/normal)
+docker compose exec cassandra1 nodetool status mobility   # propriété effective des données (100 % chacun)
+docker compose stop cassandra2                            # simuler une panne
+docker compose start cassandra2                           # le nœud se resynchronise
+```
+
+**Migration depuis l'ancienne configuration (nœud unique, RF = 1)** : le schéma n'est créé que s'il n'existe pas (`IF NOT EXISTS`), il ne modifie pas un keyspace existant. Pour repartir sur le nouveau schéma : `docker compose down -v` (supprime les volumes, donc les données de développement), puis `docker compose up --build`.
 
 ### Cohérence entre les deux bases
 
@@ -161,29 +184,29 @@ docker compose exec postgres psql -U mobility -d mobility -c \
 
 ```bash
 # Shell interactif (quitter avec exit)
-docker compose exec cassandra cqlsh
+docker compose exec cassandra1 cqlsh
 
 # Tables créées
-docker compose exec cassandra cqlsh -e "DESCRIBE KEYSPACE mobility;"
+docker compose exec cassandra1 cqlsh -e "DESCRIBE KEYSPACE mobility;"
 
 # KPI de flotte du jour (une ligne par snapshot)
-docker compose exec cassandra cqlsh -e \
+docker compose exec cassandra1 cqlsh -e \
   "SELECT * FROM mobility.fleet_kpis_by_day WHERE snapshot_date = toDate(now()) LIMIT 5;"
 
 # Météo du jour
-docker compose exec cassandra cqlsh -e \
+docker compose exec cassandra1 cqlsh -e \
   "SELECT * FROM mobility.weather_by_day WHERE snapshot_date = toDate(now()) LIMIT 5;"
 
 # Véhicules du snapshot de l'heure courante (remplacer la partition : date et heure UTC)
-docker compose exec cassandra cqlsh -e \
+docker compose exec cassandra1 cqlsh -e \
   "SELECT snapshot_ts, bike_id, battery_pct, range_km, is_available FROM mobility.vehicle_snapshots_by_hour WHERE snapshot_hour = '2026-12-04T09' LIMIT 5;"
 
 # Nombre de lignes dans une partition horaire (ciblé, donc sans avertissement)
-docker compose exec cassandra cqlsh -e \
+docker compose exec cassandra1 cqlsh -e \
   "SELECT count(*) FROM mobility.vehicle_snapshots_by_hour WHERE snapshot_hour = '2026-12-04T09';"
 
 # Historique d'un véhicule (prendre un bike_id affiché plus haut ; month = 'AAAA-MM' UTC)
-docker compose exec cassandra cqlsh -e \
+docker compose exec cassandra1 cqlsh -e \
   "SELECT snapshot_ts, battery_pct, lat, lon, is_available FROM mobility.vehicle_history_by_bike WHERE bike_id = '<BIKE_ID>' AND month = '2026-12' LIMIT 10;"
 ```
 
@@ -199,7 +222,7 @@ docker compose exec postgres psql -U mobility -d mobility -t -c \
   "SELECT vehicles_valid FROM snapshots WHERE status <> 'failed' ORDER BY collected_at DESC LIMIT 1;"
 
 # Cassandra : lignes du même snapshot (adapter l'heure et le timestamp exact lu dans PostgreSQL)
-docker compose exec cassandra cqlsh -e \
+docker compose exec cassandra1 cqlsh -e \
   "SELECT count(*) FROM mobility.vehicle_snapshots_by_hour WHERE snapshot_hour = '2026-12-04T09' AND snapshot_ts = '2026-12-04 09:37:35+0000';"
 ```
 
@@ -208,5 +231,6 @@ docker compose exec cassandra cqlsh -e \
 - Pas de rejeu automatique vers Cassandra (§7).
 - Zone géographique non filtrée : un véhicule avec des coordonnées valides mais hors Paris est conservé.
 - `docker-compose.yml` expose les ports 5432 et 9042 pour le développement ; à retirer pour un déploiement.
+- Un seul datacenter : pas de tolérance à la perte d'un site entier (il faudrait un second datacenter et `NetworkTopologyStrategy` sur deux sites).
 - Pas de rétention (TTL) sur Cassandra : à définir selon le volume (~1,4 M lignes/jour par table véhicule).
 - Les identifiants de développement sont dans `.env`, ignoré par Git ; seul `.env.example` (valeurs factices) est versionné.

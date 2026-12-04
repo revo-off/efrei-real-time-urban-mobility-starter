@@ -5,7 +5,8 @@ import logging
 from pathlib import Path
 
 import pandas as pd
-from cassandra.cluster import Cluster
+from cassandra import ConsistencyLevel
+from cassandra.cluster import EXEC_PROFILE_DEFAULT, Cluster, ExecutionProfile
 from cassandra.policies import DCAwareRoundRobinPolicy
 from cassandra.concurrent import execute_concurrent_with_args
 
@@ -46,7 +47,10 @@ class CassandraStore:
         cluster = Cluster(
             list(s.cassandra_hosts), port=s.cassandra_port, connect_timeout=15,
             protocol_version=4,  # supporté par Cassandra 3.x/4.x : évite la négociation à la baisse
-            load_balancing_policy=DCAwareRoundRobinPolicy(),
+            execution_profiles={EXEC_PROFILE_DEFAULT: ExecutionProfile(
+                load_balancing_policy=DCAwareRoundRobinPolicy(),
+                consistency_level=ConsistencyLevel.LOCAL_QUORUM,  # 2 réplicas sur 3
+            )},
         )
         try:
             session = cluster.connect()
