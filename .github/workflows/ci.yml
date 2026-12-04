@@ -1,0 +1,94 @@
+name: CI/CD
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"   # même version que l'image Docker
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            data_pipeline/requirements.txt
+
+      - name: Installer les dépendances
+        run: pip install -r requirements.txt -r data_pipeline/requirements.txt
+
+      - name: Exécuter les tests
+        run: pytest -v
+
+  build:
+    name: Build Docker
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Valider docker-compose.yml
+        run: docker compose config --quiet
+        env:
+          POSTGRES_PASSWORD: ci_placeholder
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Construire l'image du pipeline
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: data_pipeline/Dockerfile
+          push: false
+          load: true
+          tags: urban-mobility-pipeline:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # Livraison : publie l'image sur Docker Hub uniquement sur dev/main,
+  # et seulement si les secrets DOCKERHUB_USERNAME / DOCKERHUB_TOKEN existent.
+  publish:
+    name: Publier sur Docker Hub
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifier la présence des secrets
+        id: creds
+        run: |
+          if [ -n "$DOCKERHUB_USERNAME" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"
+          else echo "Secrets Docker Hub absents : publication ignorée."; fi
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.creds.outputs.ok == 'true'
+
+      - uses: docker/login-action@v3
+        if: steps.creds.outputs.ok == 'true'
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        if: steps.creds.outputs.ok == 'true'
+        with:
+          context: .
+          file: data_pipeline/Dockerfile
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/urban-mobility-pipeline:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/urban-mobility-pipeline:${{ github.sha }}
+          cache-from: type=gha
