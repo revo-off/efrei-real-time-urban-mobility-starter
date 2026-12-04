@@ -48,6 +48,8 @@ class Kpis(BaseModel):
     vehicles_total: int
     vehicles_available: int
     vehicles_unavailable: int
+    vehicles_disabled: int
+    vehicles_reserved: int
     availability_rate_pct: float | None = Field(None, description="null si aucun véhicule.")
     avg_battery_pct: float | None
     avg_range_km: float | None
@@ -55,6 +57,24 @@ class Kpis(BaseModel):
     low_battery_count: int
     stale_count: int
     weather: Weather | None
+
+
+class RangeBin(BaseModel):
+    from_km: float
+    to_km: float
+    count: int
+
+
+class RangeDistribution(BaseModel):
+    snapshot: SnapshotRef | None
+    bin_km: float
+    bins: list[RangeBin]
+    unknown_count: int = Field(description="Véhicules sans autonomie connue.")
+
+
+class StatusCount(BaseModel):
+    status: Literal["available", "reserved", "disabled", "unknown"]
+    count: int
 
 
 class BatteryBin(BaseModel):
@@ -82,6 +102,7 @@ class SnapshotInfo(SnapshotRef):
     vehicles_rejected: int
     vehicles_duplicates: int
     vehicles_available: int
+    vehicles_critical: int
     avg_battery_pct: float | None
     cassandra_loaded: bool
     error_message: str | None
@@ -107,6 +128,7 @@ class KpiPoint(BaseModel):
     snapshot_ts: datetime
     vehicles_valid: int | None
     vehicles_available: int | None
+    vehicles_critical: int | None = Field(None, description="null pour les snapshots antérieurs à l'ajout de cet indicateur.")
     avg_battery_pct: float | None
 
 

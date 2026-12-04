@@ -98,14 +98,15 @@ def kpi_timeseries(cassandra: CASS, since: Since = None, until: Until = None) ->
     points: list[KpiPoint] = []
     for day in _days_desc(start, end):
         rows = cassandra.execute(
-            "SELECT snapshot_ts, vehicles_valid, vehicles_available, avg_battery_pct "
+            "SELECT snapshot_ts, vehicles_valid, vehicles_available, vehicles_critical, avg_battery_pct "
             "FROM fleet_kpis_by_day WHERE snapshot_date = %s AND snapshot_ts >= %s AND snapshot_ts <= %s",
             (day, _naive(start), _naive(end)),
         )
         points += [
             KpiPoint(
                 snapshot_ts=_aware(r.snapshot_ts), vehicles_valid=r.vehicles_valid,
-                vehicles_available=r.vehicles_available, avg_battery_pct=_r(r.avg_battery_pct),
+                vehicles_available=r.vehicles_available, vehicles_critical=r.vehicles_critical,
+                avg_battery_pct=_r(r.avg_battery_pct),
             )
             for r in rows
         ]

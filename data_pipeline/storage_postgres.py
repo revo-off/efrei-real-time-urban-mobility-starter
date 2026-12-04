@@ -26,6 +26,7 @@ class SnapshotSummary:
     vehicles_rejected: int = 0
     vehicles_duplicates: int = 0
     vehicles_available: int = 0
+    vehicles_critical: int = 0
     avg_battery_pct: float | None = None
     error_message: str | None = None
 
@@ -43,9 +44,11 @@ def connect(settings: Settings):
 
 _INSERT_SNAPSHOT = """
 INSERT INTO snapshots (snapshot_id, collected_at, status, vehicles_received, vehicles_valid,
-    vehicles_rejected, vehicles_duplicates, vehicles_available, avg_battery_pct, error_message)
+    vehicles_rejected, vehicles_duplicates, vehicles_available, vehicles_critical, avg_battery_pct,
+    error_message)
 VALUES (%(snapshot_id)s, %(collected_at)s, %(status)s, %(vehicles_received)s, %(vehicles_valid)s,
-    %(vehicles_rejected)s, %(vehicles_duplicates)s, %(vehicles_available)s, %(avg_battery_pct)s,
+    %(vehicles_rejected)s, %(vehicles_duplicates)s, %(vehicles_available)s, %(vehicles_critical)s,
+    %(avg_battery_pct)s,
     %(error_message)s)
 ON CONFLICT (snapshot_id) DO NOTHING
 """

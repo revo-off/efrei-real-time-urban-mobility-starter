@@ -69,7 +69,7 @@ class CassandraStore:
                 ),
                 "kpi": session.prepare(
                     f"INSERT INTO {ks}.fleet_kpis_by_day (snapshot_date, snapshot_ts, vehicles_valid, "
-                    "vehicles_available, avg_battery_pct) VALUES (?,?,?,?,?)"
+                    "vehicles_available, vehicles_critical, avg_battery_pct) VALUES (?,?,?,?,?,?)"
                 ),
                 "weather": session.prepare(
                     f"INSERT INTO {ks}.weather_by_day (snapshot_date, snapshot_ts, observed_at, "
@@ -116,7 +116,7 @@ class CassandraStore:
                         raise exc
             session.execute(st["kpi"], (
                 day, ts, summary.vehicles_valid, summary.vehicles_available,
-                summary.avg_battery_pct,
+                summary.vehicles_critical, summary.avg_battery_pct,
             ))
             if weather is not None:
                 session.execute(st["weather"], (

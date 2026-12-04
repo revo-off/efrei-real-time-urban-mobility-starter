@@ -70,7 +70,7 @@ class CassandraDB:
 
                 s = self.settings
                 cluster = Cluster(
-                    list(s.cassandra_hosts), port=s.cassandra_port, connect_timeout=5,
+                    list(s.cassandra_hosts), port=s.cassandra_port, connect_timeout=2,
                     protocol_version=4,
                     execution_profiles={EXEC_PROFILE_DEFAULT: ExecutionProfile(
                         load_balancing_policy=DCAwareRoundRobinPolicy(),

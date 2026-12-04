@@ -12,6 +12,13 @@ from ..schemas import DependencyHealth, Health, SnapshotRef
 router = APIRouter(tags=["Santé"])
 
 
+@router.get("/health/live", summary="Vivacité du processus (sans dépendances)")
+def live() -> dict[str, str]:
+    """Répond toujours 200 si le processus fonctionne. Utilisé par le HEALTHCHECK Docker :
+    une panne de base ne doit pas faire déclarer l'API « morte » (et la faire redémarrer)."""
+    return {"status": "alive"}
+
+
 @router.get(
     "/health",
     response_model=Health,

@@ -42,7 +42,8 @@ Tous les endpoints sont sous `/api` (pratique pour un futur reverse proxy ou Ing
 
 | Endpoint | Description |
 |---|---|
-| `GET /api/health` | État de PostgreSQL, de Cassandra et fraîcheur des données |
+| `GET /api/health` | État de PostgreSQL, de Cassandra et fraîcheur des données (readiness) |
+| `GET /api/health/live` | vivacité du processus, **sans aucune dépendance** (toujours 200) : utilisé par le `HEALTHCHECK` Docker |
 
 Statuts : `ok` (tout va bien), `degraded` (PostgreSQL répond, mais Cassandra est en panne ou la dernière collecte date de plus de `DATA_STALE_AFTER_SECONDS`, 900 s par défaut, ou aucune collecte n'a eu lieu), `down` (PostgreSQL indisponible). Code HTTP : **200** pour `ok` et `degraded`, **503** pour `down`. Cassandra ne sert que l'historique : sa panne dégrade le service sans le rendre inutilisable, d'où ce choix. Les erreurs de dépendances sont réduites à un nom de classe (ex. `OperationalError`) pour ne rien divulguer de l'infrastructure.
 
@@ -50,11 +51,13 @@ Statuts : `ok` (tout va bien), `degraded` (PostgreSQL répond, mais Cassandra es
 
 | Endpoint | Description |
 |---|---|
-| `GET /api/kpis` | total, disponibles, taux de disponibilité, batterie et autonomie moyennes, batteries faibles, véhicules périmés, météo du snapshot |
+| `GET /api/kpis` | total, disponibles, désactivés, réservés, taux de disponibilité, batterie et autonomie moyennes, batteries faibles (seuil `low_battery_threshold`, 20 % par défaut), véhicules périmés, météo du snapshot |
 | `GET /api/vehicles` | liste paginée, triable |
 | `GET /api/vehicles/geojson` | `FeatureCollection` de points (`[lon, lat]`) pour la carte |
 | `GET /api/vehicles/{bike_id}` | détail d'un véhicule (404 si inconnu) |
 | `GET /api/stats/battery-distribution` | histogramme de la batterie (`bins` de 2 à 20, classes vides renvoyées à 0, `unknown_count` pour les batteries inconnues) |
+| `GET /api/stats/range-distribution` | histogramme de l'autonomie (`bin_km` de 1 à 50, classes contiguës de 0 à la classe maximale, `unknown_count`) |
+| `GET /api/stats/status-breakdown` | répartition des statuts en catégories **exclusives** (`disabled` > `reserved` > `available` > `unknown`), les quatre toujours renvoyées, somme = total filtré |
 | `GET /api/stats/vehicle-types` | répartition par type : nombre, disponibles, batterie moyenne |
 | `GET /api/snapshots` | dernières collectes avec leurs compteurs de qualité (reçus, valides, rejetés, doublons) |
 | `GET /api/weather/current` | dernière observation météo |
@@ -64,7 +67,7 @@ Statuts : `ok` (tout va bien), `degraded` (PostgreSQL répond, mais Cassandra es
 | Endpoint | Description |
 |---|---|
 | `GET /api/vehicles/{bike_id}/history` | points (date, position, batterie, autonomie, disponibilité), triés du plus ancien au plus récent, prêts pour un graphique |
-| `GET /api/timeseries/kpis` | une ligne par snapshot : véhicules valides, disponibles, batterie moyenne |
+| `GET /api/timeseries/kpis` | une ligne par snapshot : véhicules valides, disponibles, **critiques (< 20 %)**, batterie moyenne (`vehicles_critical` vaut `null` pour les snapshots antérieurs à l'ajout de cet indicateur) |
 | `GET /api/weather/history` | observations météo dans le temps |
 
 Paramètres communs : `since` et `until` (ISO 8601, UTC si sans fuseau). Par défaut, les 24 dernières heures. La fenêtre est limitée à **31 jours** pour borner le coût des lectures, et `since` doit précéder `until`. L'historique d'un véhicule accepte en plus `limit` (1 à 5000, défaut 2000). Un véhicule sans historique sur la période renvoie une liste vide, pas une erreur.
@@ -151,7 +154,7 @@ Il faut attendre qu'au moins un cycle du pipeline ait abouti (`docker compose lo
 
 **Vérifications réalisées**
 - **Essai réel contre la pile Docker :** tous les endpoints ont répondu avec les vraies données. Les cas d'erreur testés (véhicule inconnu, bornes inversées, paramètres invalides, fenêtre trop longue) ont donné le bon code et l'enveloppe attendue.
-- **Tests automatisés :** 35 tests dans `tests/test_backend.py` utilisent de fausses bases (`FakePG`, `FakeCassandra`) injectées via `dependency_overrides`. Ils couvrent :
+- **Tests automatisés :** 40 tests dans `tests/test_backend.py` utilisent de fausses bases (`FakePG`, `FakeCassandra`) injectées via `dependency_overrides`. Ils couvrent :
   - les trois états de santé et la fraîcheur des données ;
   - les valeurs des KPI et le passage des filtres à la requête SQL ;
   - la pagination, le tri et la validation des paramètres ;

@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from typing import Callable, TypeVar
 from uuid import uuid4
 
+import pandas as pd
+
 from data_pipeline import storage_postgres as pg
 from data_pipeline.config import Settings
 from data_pipeline.storage_cassandra import CassandraStore
@@ -87,6 +89,8 @@ def run_once(settings: Settings, cassandra: CassandraStore) -> str:
             summary.vehicles_rejected = cleaning.rejected_total
             summary.vehicles_duplicates = cleaning.duplicates
             summary.vehicles_available = int(vehicles["is_available"].sum())
+            battery_values = pd.to_numeric(vehicles["battery_pct"], errors="coerce")
+            summary.vehicles_critical = int((battery_values < settings.critical_battery_pct).sum())
             battery = vehicles["battery_pct"].dropna()
             summary.avg_battery_pct = round(float(battery.mean()), 1) if len(battery) else None
 

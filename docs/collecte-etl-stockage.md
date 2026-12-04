@@ -48,6 +48,7 @@ Les règles sont dans `transform.py` et testées unitairement (44 tests, sans r�
 | `is_disabled`, `is_reserved` | booléens stricts (0/1 acceptés) | `NULL` sinon |
 | `last_reported` | timestamp Unix > 0, pas dans le futur (> 5 min) | `NULL` sinon |
 | Fraîcheur | `last_reported` absent ou plus vieux que `STALE_AFTER_MINUTES` | `is_stale = true` |
+| Batterie critique | batterie strictement inférieure à `CRITICAL_BATTERY_PCT` (20 %) | comptée dans `snapshots.vehicles_critical` et `fleet_kpis_by_day.vehicles_critical`, pour tracer son évolution |
 
 **Rejeter ou garder ?** Sans identité ni position valide, un véhicule est inutilisable sur une carte : on le rejette. Une batterie ou une date manquante n'empêche pas de localiser le véhicule : on le garde avec un `NULL` plutôt que de perdre l'information. Les compteurs de rejets et d'anomalies sont journalisés et stockés dans `snapshots`.
 

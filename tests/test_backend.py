@@ -62,14 +62,19 @@ def default_handler(sql, params):
         return [SNAP]
     if "FROM snapshots" in sql:
         return [{**SNAP, "vehicles_received": 10, "vehicles_valid": 9, "vehicles_rejected": 1,
-                 "vehicles_duplicates": 0, "vehicles_available": 9, "avg_battery_pct": 55.0,
+                 "vehicles_duplicates": 0, "vehicles_available": 9, "vehicles_critical": 2,
+                 "avg_battery_pct": 55.0,
                  "cassandra_loaded": True, "error_message": None}]
     if "weather_observations" in sql:
         return [{"observed_at": NOW, "temperature_c": 8.0, "humidity_pct": 80.0,
                  "precipitation_mm": 0.0, "wind_speed_kmh": 9.0}]
     if "AS total" in sql:
         return [{"total": 4, "available": 3, "avg_battery": 61.26, "avg_range": 30.0,
-                 "low_battery": 1, "stale": 1}]
+                 "low_battery": 1, "stale": 1, "disabled": 1, "reserved": 0}]
+    if "range_km /" in sql:
+        return [{"bucket": 0, "n": 2}, {"bucket": 3, "n": 4}]
+    if "AS status" in sql:
+        return [{"status": "available", "n": 7}, {"status": "disabled", "n": 2}]
     if "AS bucket" in sql:
         return [{"bucket": 0, "n": 3}, {"bucket": 9, "n": 5}]
     if "count(*) AS n" in sql and "IS NULL" in sql:
@@ -127,6 +132,7 @@ def test_kpis_values_and_filters_applied():
     assert res.status_code == 200
     assert body["vehicles_total"] == 4 and body["vehicles_unavailable"] == 1
     assert body["availability_rate_pct"] == 75.0 and body["avg_battery_pct"] == 61.3
+    assert body["vehicles_disabled"] == 1 and body["vehicles_reserved"] == 0
     assert body["low_battery_threshold_pct"] == 25 and body["weather"]["temperature_c"] == 8.0
     sql, params = next(q for q in pg.queries if "AS total" in q[0])
     assert "battery_pct >= %s" in sql and "is_available = %s" in sql
@@ -143,7 +149,7 @@ def test_kpis_empty_fleet_has_null_rate():
     def handler(sql, params):
         if "AS total" in sql:
             return [{"total": 0, "available": 0, "avg_battery": None, "avg_range": None,
-                     "low_battery": 0, "stale": 0}]
+                     "low_battery": 0, "stale": 0, "disabled": 0, "reserved": 0}]
         return default_handler(sql, params)
 
     client, _ = make_client(handler)
@@ -268,7 +274,7 @@ def test_history_window_validation(query):
 
 def test_timeseries_and_weather_history():
     kpi = SimpleNamespace(snapshot_ts=datetime(2026, 12, 4, 10, 0), vehicles_valid=10,
-                          vehicles_available=9, avg_battery_pct=55.0)
+                          vehicles_available=9, vehicles_critical=1, avg_battery_pct=55.0)
     wx = SimpleNamespace(snapshot_ts=datetime(2026, 12, 4, 10, 0), observed_at=datetime(2026, 12, 4, 9, 30),
                          temperature_c=8.0, humidity_pct=80.0, precipitation_mm=0.0, wind_speed_kmh=9.0)
     client, _ = make_client(cassandra=FakeCassandra(rows=[kpi]))
@@ -313,3 +319,45 @@ def test_openapi_and_docs_exposed():
     assert client.get("/api/docs").status_code == 200
     paths = client.get("/api/openapi.json").json()["paths"]
     assert "/api/health" in paths and "/api/vehicles/{bike_id}/history" in paths
+
+
+def test_range_distribution_contiguous_bins():
+    client, pg = make_client()
+    body = client.get("/api/stats/range-distribution?bin_km=10").json()
+    assert [b["count"] for b in body["bins"]] == [2, 0, 0, 4]
+    assert body["bins"][3] == {"from_km": 30.0, "to_km": 40.0, "count": 4}
+    assert body["unknown_count"] == 2 and body["bin_km"] == 10
+    assert client.get("/api/stats/range-distribution?bin_km=0").status_code == 422
+
+
+def test_range_distribution_without_snapshot():
+    client, _ = make_client(lambda sql, p: [])
+    assert client.get("/api/stats/range-distribution").json()["bins"] == []
+
+
+def test_status_breakdown_always_returns_four_categories():
+    client, _ = make_client()
+    body = client.get("/api/stats/status-breakdown?vehicle_type=dott_bicycle").json()
+    assert body == [{"status": "available", "count": 7}, {"status": "reserved", "count": 0},
+                    {"status": "disabled", "count": 2}, {"status": "unknown", "count": 0}]
+    empty, _ = make_client(lambda sql, p: [])
+    assert [c["count"] for c in empty.get("/api/stats/status-breakdown").json()] == [0, 0, 0, 0]
+
+
+def test_timeseries_exposes_critical_count_and_tolerates_legacy_rows():
+    new = SimpleNamespace(snapshot_ts=datetime(2026, 12, 4, 10, 0), vehicles_valid=10,
+                          vehicles_available=9, vehicles_critical=3, avg_battery_pct=55.0)
+    old = SimpleNamespace(snapshot_ts=datetime(2026, 12, 4, 9, 0), vehicles_valid=10,
+                          vehicles_available=9, vehicles_critical=None, avg_battery_pct=55.0)
+    client, _ = make_client(cassandra=FakeCassandra(rows=[new, old]))
+    pts = client.get("/api/timeseries/kpis?since=2026-12-04T00:00:00Z&until=2026-12-04T12:00:00Z").json()["points"]
+    assert [p["vehicles_critical"] for p in pts] == [None, 3]
+
+
+def test_liveness_never_touches_the_databases():
+    def boom(sql, params):
+        raise AssertionError("la vivacité ne doit pas interroger la base")
+
+    client, pg = make_client(boom, cassandra=FakeCassandra(error=RuntimeError("down")))
+    res = client.get("/api/health/live")
+    assert res.status_code == 200 and res.json() == {"status": "alive"} and pg.queries == []

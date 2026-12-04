@@ -20,6 +20,7 @@ class Settings:
     max_retries: int = 3
     retry_backoff_seconds: float = 2.0
     stale_after_minutes: int = 60
+    critical_battery_pct: float = 20.0  # "critique" = batterie strictement inférieure
     # Météo
     weather_latitude: float = 48.8566
     weather_longitude: float = 2.3522
@@ -42,6 +43,7 @@ class Settings:
             max_retries=int(os.getenv("MAX_RETRIES", "3")),
             retry_backoff_seconds=float(os.getenv("RETRY_BACKOFF_SECONDS", "2")),
             stale_after_minutes=int(os.getenv("STALE_AFTER_MINUTES", "60")),
+            critical_battery_pct=float(os.getenv("CRITICAL_BATTERY_PCT", "20")),
             weather_latitude=float(os.getenv("WEATHER_LATITUDE", "48.8566")),
             weather_longitude=float(os.getenv("WEATHER_LONGITUDE", "2.3522")),
             postgres_host=os.getenv("POSTGRES_HOST", "localhost"),

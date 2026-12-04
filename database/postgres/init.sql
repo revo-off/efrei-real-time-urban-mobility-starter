@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS snapshots (
     vehicles_rejected   INTEGER NOT NULL DEFAULT 0,
     vehicles_duplicates INTEGER NOT NULL DEFAULT 0,
     vehicles_available  INTEGER NOT NULL DEFAULT 0,
+    vehicles_critical   INTEGER NOT NULL DEFAULT 0,
     avg_battery_pct     REAL,
     cassandra_loaded    BOOLEAN NOT NULL DEFAULT FALSE,
     error_message       TEXT

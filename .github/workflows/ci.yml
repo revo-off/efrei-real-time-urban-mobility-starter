@@ -24,9 +24,10 @@ jobs:
             requirements.txt
             data_pipeline/requirements.txt
             backend/requirements.txt
+            frontend/requirements-python.txt
 
       - name: Installer les dépendances
-        run: pip install -r requirements.txt -r data_pipeline/requirements.txt -r backend/requirements.txt
+        run: pip install -r requirements.txt -r data_pipeline/requirements.txt -r backend/requirements.txt -r frontend/requirements-python.txt
 
       - name: Exécuter les tests
         run: pytest -v
@@ -38,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [pipeline, backend]
+        service: [pipeline, backend, frontend]
     steps:
       - uses: actions/checkout@v4
 
@@ -68,7 +69,7 @@ jobs:
     needs: build
     strategy:
       matrix:
-        service: [pipeline, backend]
+        service: [pipeline, backend, frontend]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
     env:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}

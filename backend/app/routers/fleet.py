@@ -10,8 +10,8 @@ from ..deps import fetch_all, fetch_one, get_pg, latest_snapshot
 from ..errors import ApiError, ErrorResponse
 from ..filters import Filters
 from ..schemas import (
-    BatteryBin, BatteryDistribution, GeoJSON, Kpis, SnapshotInfo, SnapshotRef, Vehicle,
-    VehicleList, VehicleTypeStat, Weather,
+    BatteryBin, BatteryDistribution, GeoJSON, Kpis, RangeBin, RangeDistribution, SnapshotInfo,
+    SnapshotRef, StatusCount, Vehicle, VehicleList, VehicleTypeStat, Weather,
 )
 
 router = APIRouter()
@@ -26,6 +26,7 @@ SORT_COLUMNS = {
     "bike_id": "bike_id", "battery_pct": "battery_pct", "range_km": "range_km",
     "last_reported": "last_reported",
 }
+STATUSES = ("available", "reserved", "disabled", "unknown")
 NO_DATA = {404: {"model": ErrorResponse, "description": "Aucune collecte disponible."}}
 
 
@@ -66,7 +67,7 @@ def kpis(
         "SELECT count(*) AS total, count(*) FILTER (WHERE is_available) AS available, "
         "avg(battery_pct) AS avg_battery, avg(range_km) AS avg_range, "
         "count(*) FILTER (WHERE battery_pct < %s) AS low_battery, "
-        f"count(*) FILTER (WHERE is_stale) AS stale FROM vehicles WHERE {where}",
+        f"count(*) FILTER (WHERE is_stale) AS stale, count(*) FILTER (WHERE is_disabled) AS disabled, count(*) FILTER (WHERE is_reserved) AS reserved FROM vehicles WHERE {where}",
         [low_battery_threshold, *params],
     ) or {}
     total = int(row.get("total") or 0)
@@ -82,6 +83,8 @@ def kpis(
         vehicles_total=total,
         vehicles_available=available,
         vehicles_unavailable=total - available,
+        vehicles_disabled=int(row.get("disabled") or 0),
+        vehicles_reserved=int(row.get("reserved") or 0),
         availability_rate_pct=round(100 * available / total, 1) if total else None,
         avg_battery_pct=_round(row.get("avg_battery")),
         avg_range_km=_round(row.get("avg_range")),
@@ -198,6 +201,59 @@ def battery_distribution(
     )
 
 
+@router.get("/stats/range-distribution", response_model=RangeDistribution, tags=["Statistiques"],
+            summary="Histogramme de l'autonomie")
+def range_distribution(
+    pg: PG,
+    filters: Filters,
+    bin_km: Annotated[float, Query(ge=1, le=50, description="Largeur d'une classe (km).")] = 10,
+) -> RangeDistribution:
+    """Classes contiguës de 0 jusqu'à la classe maximale observée (les classes vides valent 0)."""
+    snapshot = latest_snapshot(pg)
+    if snapshot is None:
+        return RangeDistribution(snapshot=None, bin_km=bin_km, bins=[], unknown_count=0)
+    where, params = filters.where(str(snapshot["snapshot_id"]))
+    rows = fetch_all(
+        pg,
+        "SELECT floor(range_km / %s)::int AS bucket, count(*) AS n "
+        f"FROM vehicles WHERE {where} AND range_km IS NOT NULL GROUP BY 1",
+        [bin_km, *params],
+    )
+    unknown = fetch_one(
+        pg, f"SELECT count(*) AS n FROM vehicles WHERE {where} AND range_km IS NULL", params
+    )["n"]
+    counts = {int(r["bucket"]): int(r["n"]) for r in rows}
+    last = max(counts, default=-1)
+    return RangeDistribution(
+        snapshot=_ref(snapshot), bin_km=bin_km, unknown_count=int(unknown),
+        bins=[
+            RangeBin(from_km=round(i * bin_km, 2), to_km=round((i + 1) * bin_km, 2),
+                     count=counts.get(i, 0))
+            for i in range(last + 1)
+        ],
+    )
+
+
+@router.get("/stats/status-breakdown", response_model=list[StatusCount], tags=["Statistiques"],
+            summary="Répartition des statuts (catégories exclusives)")
+def status_breakdown(pg: PG, filters: Filters) -> list[StatusCount]:
+    """`disabled` (désactivé) prime sur `reserved`, puis `available` ; `unknown` = état illisible.
+    Les quatre catégories sont toujours renvoyées et leur somme égale le total filtré."""
+    snapshot = latest_snapshot(pg)
+    if snapshot is None:
+        return [StatusCount(status=s, count=0) for s in STATUSES]
+    where, params = filters.where(str(snapshot["snapshot_id"]))
+    rows = fetch_all(
+        pg,
+        "SELECT CASE WHEN is_disabled THEN 'disabled' WHEN is_reserved THEN 'reserved' "
+        "WHEN is_available THEN 'available' ELSE 'unknown' END AS status, count(*) AS n "
+        f"FROM vehicles WHERE {where} GROUP BY 1",
+        params,
+    )
+    counts = {r["status"]: int(r["n"]) for r in rows}
+    return [StatusCount(status=s, count=counts.get(s, 0)) for s in STATUSES]
+
+
 @router.get("/stats/vehicle-types", response_model=list[VehicleTypeStat], tags=["Statistiques"],
             summary="Répartition par type de véhicule")
 def vehicle_types(pg: PG, filters: Filters) -> list[VehicleTypeStat]:
@@ -227,7 +283,7 @@ def snapshots(pg: PG, limit: Annotated[int, Query(ge=1, le=200)] = 20) -> list[S
     rows = fetch_all(
         pg,
         "SELECT snapshot_id, collected_at, status, vehicles_received, vehicles_valid, "
-        "vehicles_rejected, vehicles_duplicates, vehicles_available, avg_battery_pct, "
+        "vehicles_rejected, vehicles_duplicates, vehicles_available, vehicles_critical, avg_battery_pct, "
         "cassandra_loaded, error_message FROM snapshots ORDER BY collected_at DESC LIMIT %s",
         [limit],
     )

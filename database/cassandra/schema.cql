@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS {keyspace}.fleet_kpis_by_day (
     snapshot_ts        timestamp,
     vehicles_valid     int,
     vehicles_available int,
+    vehicles_critical  int,         -- batterie < seuil critique (20 %)
     avg_battery_pct    float,
     PRIMARY KEY ((snapshot_date), snapshot_ts)
 ) WITH CLUSTERING ORDER BY (snapshot_ts DESC);

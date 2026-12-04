@@ -78,6 +78,7 @@ services:
       COLLECT_INTERVAL_SECONDS: ${COLLECT_INTERVAL_SECONDS:-300}
       MAX_RETRIES: ${MAX_RETRIES:-3}
       STALE_AFTER_MINUTES: ${STALE_AFTER_MINUTES:-60}
+      CRITICAL_BATTERY_PCT: ${CRITICAL_BATTERY_PCT:-20}
       WEATHER_LATITUDE: ${WEATHER_LATITUDE:-48.8566}
       WEATHER_LONGITUDE: ${WEATHER_LONGITUDE:-2.3522}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -101,6 +102,19 @@ services:
       DATA_STALE_AFTER_SECONDS: ${DATA_STALE_AFTER_SECONDS:-900}
     ports:
       - "8000:8000"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      API_URL: http://backend:8000/api
+    ports:
+      - "8501:8501"
 
 volumes:
   postgres_data:
