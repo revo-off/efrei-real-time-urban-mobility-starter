@@ -4,7 +4,7 @@ import pytest
 
 from data_pipeline import transform as t
 from data_pipeline.pipeline import with_retries
-from starter.api.dott_api import GBFSError
+from data_pipeline.api.dott_api import GBFSError
 
 NOW = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
 TS = int(NOW.timestamp()) - 60

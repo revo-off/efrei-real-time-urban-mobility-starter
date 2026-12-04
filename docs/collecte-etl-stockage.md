@@ -14,7 +14,7 @@ Open-Meteo (current)  ────────┘   (retries)  (pandas)  └─>
 
 | Élément | Fichier |
 |---|---|
-| Clients API (repris du starter, non modifiés) | `starter/api/dott_api.py`, `starter/api/weather_api.py` |
+| Clients API (issus du Starter Kit) | `data_pipeline/api/dott_api.py`, `data_pipeline/api/weather_api.py` |
 | Nettoyage / validation / unités (pur, sans I/O) | `data_pipeline/transform.py` |
 | Orchestration, retries, boucle périodique | `data_pipeline/pipeline.py` |
 | Écriture PostgreSQL | `data_pipeline/storage_postgres.py`, `database/postgres/init.sql` |

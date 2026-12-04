@@ -14,8 +14,8 @@ from data_pipeline import storage_postgres as pg
 from data_pipeline.config import Settings
 from data_pipeline.storage_cassandra import CassandraStore
 from data_pipeline.transform import clean_vehicles, clean_weather
-from starter.api.dott_api import GBFSError, get_vehicles
-from starter.api.weather_api import WeatherAPIError, get_current_weather
+from data_pipeline.api.dott_api import GBFSError, get_vehicles
+from data_pipeline.api.weather_api import WeatherAPIError, get_current_weather
 
 log = logging.getLogger("data_pipeline")
 T = TypeVar("T")
