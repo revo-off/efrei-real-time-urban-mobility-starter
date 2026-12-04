@@ -23,3 +23,10 @@ Thumbs.db
 *.log
 output/
 snapshots/
+
+# Rapports de qualité
+reports/
+.coverage
+.scannerwork/
+.coverage
+coverage.xml

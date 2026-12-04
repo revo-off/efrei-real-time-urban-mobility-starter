@@ -17,7 +17,7 @@ Navigateur ──> Streamlit (frontend, :8501) ──HTTP──> FastAPI (backen
 | `frontend/charts.py` | construction des graphiques Plotly (fonctions pures, testables) |
 | `frontend/theme.py` | règles métier d'affichage : niveaux de batterie, couleurs, libellés, dates (Paris) |
 | `frontend/Dockerfile`, `docker-compose.yml` | image et service (port 8501) |
-| `tests/test_frontend.py` | 37 tests : règles d'affichage, client API, graphiques, page complète |
+| `tests/test_frontend.py` | 38 tests : règles d'affichage, client API, graphiques, page complète |
 
 Le dashboard appelle le backend **côté serveur Streamlit** (et non depuis le navigateur) : le navigateur ne parle qu'à Streamlit, donc pas de problème de CORS, et `API_URL` (défaut `http://backend:8000/api` dans Docker, `http://localhost:8000/api` en local) reste interne.
 
@@ -105,7 +105,7 @@ Il faut attendre qu'un cycle du pipeline ait abouti : sinon le tableau de bord a
 
 ## 8. Vérifications réalisées
 
-- **37 tests** (`tests/test_frontend.py`) :
+- **38 tests** (`tests/test_frontend.py`) :
   - bornes des couleurs de batterie et priorité des statuts ;
   - conversion en heure de Paris, été comme hiver ;
   - client API : paramètres, enveloppe d'erreur, délai dépassé, API injoignable, JSON invalide ;

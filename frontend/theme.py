@@ -1,6 +1,7 @@
 """Règles d'affichage partagées : niveaux de batterie, couleurs, libellés, dates."""
 from __future__ import annotations
 
+import math
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -35,7 +36,7 @@ PARIS = ZoneInfo("Europe/Paris")
 
 
 def battery_category(pct: float | None) -> str:
-    if pct is None or pct != pct:  # None ou NaN
+    if pct is None or math.isnan(pct):
         return "unknown"
     if pct < CRITICAL_PCT:
         return "critical"

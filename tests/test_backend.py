@@ -361,3 +361,19 @@ def test_liveness_never_touches_the_databases():
     client, pg = make_client(boom, cassandra=FakeCassandra(error=RuntimeError("down")))
     res = client.get("/api/health/live")
     assert res.status_code == 200 and res.json() == {"status": "alive"} and pg.queries == []
+
+
+def test_every_filter_becomes_a_bound_sql_clause():
+    client, pg = make_client()
+    res = client.get("/api/vehicles", params={
+        "available": "false", "stale": "true", "vehicle_type": "dott_bicycle", "min_battery": 10,
+        "max_battery": 90, "min_range_km": 5, "min_lat": 48.8, "max_lat": 48.9,
+        "min_lon": 2.2, "max_lon": 2.4})
+    assert res.status_code == 200
+    sql, params = pg.queries[-1]
+    for clause in ("is_available = %s", "is_stale = %s", "vehicle_type_id = %s", "battery_pct >= %s",
+                   "battery_pct <= %s", "range_km >= %s", "lat >= %s", "lat <= %s",
+                   "lon >= %s", "lon <= %s"):
+        assert clause in sql
+    assert params[:11] == [SNAP["snapshot_id"], False, True, "dott_bicycle", 10.0, 90.0, 5.0,
+                           48.8, 48.9, 2.2, 2.4]

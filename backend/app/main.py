@@ -26,9 +26,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        yield
-        app.state.pg.close()
-        app.state.cassandra.close()
+        try:
+            yield
+        finally:  # fermeture garantie même si l'arrêt survient sur une erreur
+            app.state.pg.close()
+            app.state.cassandra.close()
 
     app = FastAPI(
         title="Urban Mobility API", version="1.0.0", description=DESCRIPTION,

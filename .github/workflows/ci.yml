@@ -29,8 +29,16 @@ jobs:
       - name: Installer les dépendances
         run: pip install -r requirements.txt -r data_pipeline/requirements.txt -r backend/requirements.txt -r frontend/requirements-python.txt
 
-      - name: Exécuter les tests
-        run: pytest -v
+      - name: Exécuter les tests (échoue sous 80 % de couverture, cf. .coveragerc)
+        run: pytest -v --cov --cov-report=term-missing:skip-covered --cov-report=xml:coverage.xml
+
+      - name: Publier le rapport de couverture
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage.xml
+          if-no-files-found: ignore
 
   build:
     name: Build Docker (${{ matrix.service }})

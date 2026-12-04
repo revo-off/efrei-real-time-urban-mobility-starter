@@ -290,3 +290,23 @@ def test_timeseries_axis_uses_paris_time():
     winter = charts.critical_evolution([{"snapshot_ts": "2026-12-04T10:00:00Z", "vehicles_critical": 1}])
     summer = charts.critical_evolution([{"snapshot_ts": "2026-07-04T10:00:00Z", "vehicles_critical": 1}])
     assert winter.data[0].x[0].hour == 11 and summer.data[0].x[0].hour == 12  # UTC+1 / UTC+2
+
+
+def test_every_client_function_targets_its_endpoint(monkeypatch):
+    seen = []
+    monkeypatch.setattr(api_client, "get", lambda path, params=None: seen.append((path, params)) or {})
+    f = {"available": True}
+    api_client.get_geojson(f)
+    api_client.list_vehicles(f, 50)
+    api_client.get_battery_distribution(f, 5)
+    api_client.get_range_distribution(f, 20)
+    api_client.get_status_breakdown(f)
+    api_client.get_vehicle_types()
+    api_client.get_vehicle("abc")
+    api_client.get_vehicle_history("abc", 6)
+    paths = [p for p, _ in seen]
+    assert paths == ["/vehicles/geojson", "/vehicles", "/stats/battery-distribution",
+                     "/stats/range-distribution", "/stats/status-breakdown", "/stats/vehicle-types",
+                     "/vehicles/abc", "/vehicles/abc/history"]
+    assert seen[1][1] == {"available": True, "limit": 50, "sort_by": "battery_pct", "order": "asc"}
+    assert seen[2][1]["bins"] == 5 and seen[3][1]["bin_km"] == 20

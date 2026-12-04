@@ -154,7 +154,7 @@ Il faut attendre qu'au moins un cycle du pipeline ait abouti (`docker compose lo
 
 **Vérifications réalisées**
 - **Essai réel contre la pile Docker :** tous les endpoints ont répondu avec les vraies données. Les cas d'erreur testés (véhicule inconnu, bornes inversées, paramètres invalides, fenêtre trop longue) ont donné le bon code et l'enveloppe attendue.
-- **Tests automatisés :** 40 tests dans `tests/test_backend.py` utilisent de fausses bases (`FakePG`, `FakeCassandra`) injectées via `dependency_overrides`. Ils couvrent :
+- **Tests automatisés :** 41 tests dans `tests/test_backend.py` utilisent de fausses bases (`FakePG`, `FakeCassandra`) injectées via `dependency_overrides`. Ils couvrent :
   - les trois états de santé et la fraîcheur des données ;
   - les valeurs des KPI et le passage des filtres à la requête SQL ;
   - la pagination, le tri et la validation des paramètres ;

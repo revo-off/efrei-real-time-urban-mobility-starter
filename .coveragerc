@@ -1,0 +1,18 @@
+# Périmètre de couverture : tout le code applicatif Python.
+# Les fichiers jamais importés par les tests sont comptés à 0 % (option `source`),
+# donc le taux ne peut pas être gonflé en oubliant un module.
+[run]
+source =
+    backend
+    data_pipeline
+    frontend
+relative_files = True
+omit =
+    */__init__.py
+    data_pipeline/__main__.py
+
+[report]
+fail_under = 80
+exclude_lines =
+    pragma: no cover
+    if __name__ == .__main__.:
