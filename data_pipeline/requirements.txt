@@ -1,0 +1,4 @@
+requests>=2.32,<3.0
+pandas>=2.2,<3.0
+psycopg2-binary>=2.9,<3.0
+cassandra-driver>=3.29,<4.0
